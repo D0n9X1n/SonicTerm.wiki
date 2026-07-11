@@ -157,6 +157,7 @@ Directions are `left`, `right`, `up`, `down`. Scroll values are `line_up`,
 | Quick select URL hints | `enter_quick_select` |
 | Font size | `increase_font_size`, `decrease_font_size`, `reset_font_size` |
 | New window | `new_window` |
+| Quit app | `quit_app` |
 | Fullscreen | `toggle_fullscreen` |
 | Search | `open_search` |
 | Command palette | `open_command_palette` |
