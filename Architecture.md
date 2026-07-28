@@ -3,9 +3,9 @@
 ## English
 
 > Canonical invariants:
-> [`docs/ARCHITECTURE.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/ARCHITECTURE.md).
+> [Architecture Internals](Architecture-Internals).
 > Canonical crate map:
-> [`docs/MODULES.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/MODULES.md).
+> [Crate Reference](Crate-Reference).
 
 This page explains the implementation behind those documents. It describes the
 current repository, including transitional boundaries that are not yet the
@@ -23,19 +23,29 @@ SonicTerm is organized around five goals:
 
 ## Runtime data flow
 
-```text
-macOS/Windows binary
-        |
-        v
-sonicterm-app (winit orchestration and authoritative live topology)
-   |          |                    |
-   |          | intents/effects    | frame inputs
-   |          v                    v
-   |   sonicterm-app-core   sonicterm-render-model ---> sonicterm-gpu ---> screen
-   |                                                 |       |
-   v                                                 |       v
-sonicterm-io ---> sonicterm-vt ---> sonicterm-grid ---+   text/font stack
-   PTY bytes        ANSI/VT          cells/history         shaping/raster/atlas
+```mermaid
+flowchart TD
+    bin["macOS/Windows binary"]
+    app["sonicterm-app<br/>winit orchestration, authoritative live topology"]
+    core["sonicterm-app-core"]
+    rm["sonicterm-render-model"]
+    gpu["sonicterm-gpu"]
+    screen(["screen"])
+    io["sonicterm-io<br/>PTY bytes"]
+    vt["sonicterm-vt<br/>ANSI/VT"]
+    grid["sonicterm-grid<br/>cells/history"]
+    text["text/font stack<br/>shaping/raster/atlas"]
+
+    bin --> app
+    app -- "intents/effects" --> core
+    app -- "frame inputs" --> rm
+    app --> io
+    io --> vt
+    vt --> grid
+    grid --> rm
+    rm --> gpu
+    gpu --> screen
+    gpu --> text
 ```
 
 The arrows above describe runtime data flow, not every Cargo dependency. In the
@@ -49,6 +59,7 @@ those three implementation crates.
 | Layer | Owns | Must not own |
 | --- | --- | --- |
 | `sonicterm-types` | small values and backend-free trait contracts | winit, wgpu, PTY processes |
+| `sonicterm-resource` | owner tree, retained-memory ledger, reservation tokens | the memory itself, or per-seam enforcement policy |
 | `sonicterm-app-core` | pure intents, effects, reducer state, effect ordering | native handles or blocking IO |
 | `sonicterm-io` | local PTY/process boundary and optional SSH transport | terminal interpretation or UI |
 | `sonicterm-vt` / `sonicterm-grid` | ANSI/VT behavior, cells, history, dirty rows | native windows or GPU resources |
@@ -123,6 +134,7 @@ FFI handles.
 
 ```text
 contracts:  sonicterm-types
+accounting: sonicterm-resource (charged by app; owns no frame data)
 terminal:   sonicterm-io -> sonicterm-vt -> sonicterm-grid
 UI/model:   sonicterm-cfg -> sonicterm-ui -> sonicterm-render-model
 fonts:      font-config/fontconfig/freetype/harfbuzz -> font -> engine/text
@@ -138,9 +150,11 @@ This is a conceptual grouping; the exact edge list is in [Crate Reference](Crate
 
 | Topic | Primary paths |
 | --- | --- |
-| Canonical invariants | `docs/ARCHITECTURE.md`, `docs/MODULES.md` |
+| Canonical invariants | `Architecture-Internals`, `Crate-Reference` |
 | Intent/effect contracts | `crates/sonicterm-app-core/src/{intent,effect,reducer,state_machine}.rs` |
 | Authoritative app state | `crates/sonicterm-app/src/app/mod.rs` |
+| Resource governor | `crates/sonicterm-resource/src/{ledger,owner,reservation}.rs` |
+| Retention sampling and charging | `crates/sonicterm-app/src/app/retention.rs` |
 | PTY worker and redraw handoff | `crates/sonicterm-app/src/app/spawn_pane.rs` |
 | Render boundary | `crates/sonicterm-render-model/src/{pane_render,inputs,lib}.rs` |
 | Renderer | `crates/sonicterm-gpu/src/core.rs` |
@@ -152,9 +166,9 @@ For proposed changes to these boundaries, see [Architecture Evolution](Architect
 ## 中文
 
 > 规范架构不变量：
-> [`docs/ARCHITECTURE.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/ARCHITECTURE.md)。
+> [Architecture Internals](Architecture-Internals)。
 > 规范 crate 映射：
-> [`docs/MODULES.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/MODULES.md)。
+> [Crate Reference](Crate-Reference)。
 
 本页解释这些文档背后的实现，并如实描述当前仓库，包括仍处于迁移阶段的边界。
 
@@ -170,19 +184,29 @@ SonicTerm 的组织方式围绕五个目标：
 
 ## 运行时数据流
 
-```text
-macOS/Windows 二进制
-        |
-        v
-sonicterm-app（winit 编排与权威实时拓扑）
-   |          |                    |
-   |          | intent/effect      | 帧输入
-   |          v                    v
-   |   sonicterm-app-core   sonicterm-render-model ---> sonicterm-gpu ---> 屏幕
-   |                                                 |       |
-   v                                                 |       v
-sonicterm-io ---> sonicterm-vt ---> sonicterm-grid ---+   文本/字体栈
-   PTY 字节          ANSI/VT          单元格/历史          塑形/光栅/图集
+```mermaid
+flowchart TD
+    bin["macOS/Windows 二进制"]
+    app["sonicterm-app<br/>winit 编排与权威实时拓扑"]
+    core["sonicterm-app-core"]
+    rm["sonicterm-render-model"]
+    gpu["sonicterm-gpu"]
+    screen(["屏幕"])
+    io["sonicterm-io<br/>PTY 字节"]
+    vt["sonicterm-vt<br/>ANSI/VT"]
+    grid["sonicterm-grid<br/>单元格/历史"]
+    text["文本/字体栈<br/>塑形/光栅/图集"]
+
+    bin --> app
+    app -- "intent/effect" --> core
+    app -- "帧输入" --> rm
+    app --> io
+    io --> vt
+    vt --> grid
+    grid --> rm
+    rm --> gpu
+    gpu --> screen
+    gpu --> text
 ```
 
 上图表示运行时数据流，不等同于全部 Cargo 依赖。真实依赖中，`sonicterm-gpu`
@@ -194,6 +218,7 @@ sonicterm-io ---> sonicterm-vt ---> sonicterm-grid ---+   文本/字体栈
 | 层 | 负责 | 不应负责 |
 | --- | --- | --- |
 | `sonicterm-types` | 小型值类型和后端无关 trait 契约 | winit、wgpu、PTY 进程 |
+| `sonicterm-resource` | owner 树、常驻内存账本、reservation token | 内存本身，或各接缝的限额策略 |
 | `sonicterm-app-core` | 纯数据 intent、effect、reducer state、effect 排序 | 原生句柄或阻塞 IO |
 | `sonicterm-io` | 本地 PTY/进程边界和可选 SSH transport | 终端语义或 UI |
 | `sonicterm-vt` / `sonicterm-grid` | ANSI/VT 行为、单元格、历史、脏行 | 原生窗口或 GPU 资源 |
@@ -251,6 +276,7 @@ Windows 也用 FreeType 作回退。渲染器只接触光栅 tile、字形度量
 
 ```text
 契约：      sonicterm-types
+记账：      sonicterm-resource（由 app 计费；不持有帧数据）
 终端：      sonicterm-io -> sonicterm-vt -> sonicterm-grid
 UI/模型：   sonicterm-cfg -> sonicterm-ui -> sonicterm-render-model
 字体：      font-config/fontconfig/freetype/harfbuzz -> font -> engine/text
@@ -266,9 +292,11 @@ UI/模型：   sonicterm-cfg -> sonicterm-ui -> sonicterm-render-model
 
 | 主题 | 主要路径 |
 | --- | --- |
-| 规范不变量 | `docs/ARCHITECTURE.md`, `docs/MODULES.md` |
+| 规范不变量 | `Architecture-Internals`, `Crate-Reference` |
 | Intent/effect 契约 | `crates/sonicterm-app-core/src/{intent,effect,reducer,state_machine}.rs` |
 | 权威应用状态 | `crates/sonicterm-app/src/app/mod.rs` |
+| 资源 governor | `crates/sonicterm-resource/src/{ledger,owner,reservation}.rs` |
+| 常驻内存采样与计费 | `crates/sonicterm-app/src/app/retention.rs` |
 | PTY worker 与重绘交接 | `crates/sonicterm-app/src/app/spawn_pane.rs` |
 | 渲染边界 | `crates/sonicterm-render-model/src/{pane_render,inputs,lib}.rs` |
 | 渲染器 | `crates/sonicterm-gpu/src/core.rs` |

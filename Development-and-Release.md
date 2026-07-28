@@ -3,18 +3,17 @@
 ## English
 
 > Canonical packaging instructions:
-> [`docs/packaging/`](https://github.com/D0n9X1n/SonicTerm/tree/main/docs/packaging).
+> [Packaging](Packaging).
 > Canonical release boundary:
-> [`docs/ARCHITECTURE.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/ARCHITECTURE.md).
+> [Architecture Internals](Architecture-Internals).
 
 ## Repository layout
 
 ```text
 Cargo.toml                 workspace members, shared version/dependencies/lints
-crates/                    22 first-party Rust crates
+crates/                    23 first-party Rust crates
 assets/                    fonts, themes, keymaps, icons, i18n, screenshots
-docs/                      canonical architecture/logging/modules/packaging docs
-wiki/                      reviewable mirror of the GitHub Wiki
+wiki/                      canonical bilingual documentation, all of it
 scripts/                   flat first-party shell/PowerShell automation
 .github/                   CI, release, issue, PR, and dependency automation
 ```
@@ -44,7 +43,7 @@ guardrails, and cross-references. Read the root instructions and the relevant
 crate instructions before changing a boundary.
 
 The short crate map is [Crate Reference](Crate-Reference) and
-[`docs/MODULES.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/MODULES.md).
+[Crate Reference](Crate-Reference).
 
 ## Test organization
 
@@ -93,7 +92,17 @@ bash scripts/check-no-raw-process-exit.sh
 bash scripts/check-workspace-crates.sh
 scripts/rust-logic-coverage.sh
 bash scripts/test-release-notes.sh
+bash scripts/pty-backend-feasibility.sh --check
+bash scripts/test-resource-inventory.sh
+bash scripts/test-soak-harness.sh
+bash scripts/test-resource-baseline-evidence.sh
 ```
+
+The first eight are the gate documented in the root `CLAUDE.md` and the
+architecture document; the last four are the resource-evidence and soak checks
+CI also runs. Note that `cargo test --workspace --lib --bins` excludes
+integration tests — the cross-crate suites, including the counting-allocator
+heap-truth tests, run under `scripts/rust-logic-coverage.sh`.
 
 Release preparation additionally builds the shipping platform binary, for
 example:
@@ -111,17 +120,34 @@ Rust logic.
 
 ## Pull-request CI
 
-`.github/workflows/ci.yml` runs on pull requests and pushes to `main` with a
-macOS 14 / Windows latest matrix:
+`.github/workflows/ci.yml` runs on pull requests and on pushes to the branches
+its `on.push.branches` list names — currently `main` and the active release
+branch — with a macOS 14 / Windows latest matrix:
 
-```text
-checkout + stable Rust
-  -> Windows: cache/install Cairo with vcpkg
-  -> process-exit policy
-  -> cargo test --workspace --lib --bins
-  -> per-crate unit/build gate
-  -> release-note unit test
-  -> macOS only: install cargo-llvm-cov and enforce coverage
+```mermaid
+flowchart TD
+    checkout["checkout + stable Rust"]
+    cairo["Windows: cache/install Cairo with vcpkg"]
+    exitpolicy["process-exit policy"]
+    wstest["cargo test --workspace --lib --bins"]
+    percrate["per-crate unit/build gate"]
+    notes["release-note unit test"]
+    pty["frozen PTY feasibility evidence check"]
+    inventory["resource inventory verification"]
+    soak["deterministic soak control gate"]
+    baseline["resource baseline evidence collector test + capture"]
+    coverage(["macOS only: install cargo-llvm-cov and enforce coverage"])
+
+    checkout --> cairo
+    cairo --> exitpolicy
+    exitpolicy --> wstest
+    wstest --> percrate
+    percrate --> notes
+    notes --> pty
+    pty --> inventory
+    inventory --> soak
+    soak --> baseline
+    baseline --> coverage
 ```
 
 At the current repository revision, CI does **not** execute the documented
@@ -145,18 +171,30 @@ threshold.
 
 Pushing a matching `v*` tag starts `.github/workflows/release.yml`:
 
-```text
-vX.Y.Z tag
-  -> macOS workspace/per-crate/release-note tests
-  -> Windows workspace/per-crate/release-note tests
-  -> build macOS x86_64 binary
-  -> build macOS aarch64 binary
-  -> verify architectures and package two DMGs
-  -> build Windows x64 binary and WiX MSI
-  -> download all artifacts on Ubuntu
-  -> require at least one DMG and MSI
-  -> generate SHA256SUMS.txt and release notes
-  -> publish GitHub Release
+```mermaid
+flowchart TD
+    tag["vX.Y.Z tag"]
+    mactest["macOS workspace/per-crate/release-note tests"]
+    wintest["Windows workspace/per-crate/release-note tests"]
+    macx86["build macOS x86_64 binary"]
+    macarm["build macOS aarch64 binary"]
+    dmg["verify architectures and package two DMGs"]
+    msi["build Windows x64 binary and WiX MSI"]
+    download["download all artifacts on Ubuntu"]
+    require["require at least one DMG and MSI"]
+    sums["generate SHA256SUMS.txt and release notes"]
+    publish(["publish GitHub Release"])
+
+    tag --> mactest
+    mactest --> wintest
+    wintest --> macx86
+    macx86 --> macarm
+    macarm --> dmg
+    dmg --> msi
+    msi --> download
+    download --> require
+    require --> sums
+    sums --> publish
 ```
 
 Pre-release tags containing `-` are marked prerelease automatically.
@@ -185,9 +223,9 @@ if either a DMG or MSI is absent.
 
 ## Manual release checks
 
-Before a release, verify user-facing README, canonical docs, and all GitHub Wiki
-pages against changed config, input, logging, palette, rendering, and window
-behavior. Recommended smoke checks include:
+Before a release, verify user-facing README, canonical docs, and all tracked
+`wiki/` pages against changed config, input, logging, palette, rendering, and
+window behavior. Recommended smoke checks include:
 
 - launch the packaged app;
 - exercise Vim/nvim alternate-screen entry, scrolling, and exit;
@@ -196,20 +234,13 @@ behavior. Recommended smoke checks include:
   responsive and child processes are reaped;
 - inspect hardware/software adapter logs where relevant.
 
-## Documentation and GitHub Wiki workflow
+## Documentation and Wiki workflow
 
-The live GitHub Wiki is a separate repository:
-
-```text
-D0n9X1n/SonicTerm.wiki.git   branch: master   authoritative
-this repository/wiki/        mirror           reviewed in PRs
-```
-
-Always clone the live wiki before editing and synchronize its Markdown pages
-into `wiki/`. Edit and review the mirror with the code change. Publishing is a
-second operation: copy the same changed pages into the wiki repository, commit,
-and push `master`. If the two copies ever disagree, refresh from the live wiki
-before making further edits.
+The repository-tracked `wiki/` directory is the only source of truth for
+SonicTerm's bilingual user documentation. Edit the relevant Markdown pages in
+the same branch and pull request as the behavior they describe so code and user
+guidance are reviewed and versioned together. Do not maintain or publish a
+separate wiki repository.
 
 ## Other automation
 
@@ -234,25 +265,24 @@ before making further edits.
 | Coverage | `scripts/rust-logic-coverage.sh` |
 | Per-crate gate | `scripts/check-workspace-crates.sh` |
 | Exit policy | `scripts/check-no-raw-process-exit.sh` |
-| macOS package | `scripts/make-macos-dmg.sh`, `docs/packaging/macos.md` |
-| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `docs/packaging/windows.md` |
+| macOS package | `scripts/make-macos-dmg.sh`, `Packaging` |
+| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `Packaging` |
 | Wiki publication rule | root `CLAUDE.md` under “Wiki” |
 
 ## 中文
 
 > 规范打包说明：
-> [`docs/packaging/`](https://github.com/D0n9X1n/SonicTerm/tree/main/docs/packaging)。
+> [Packaging](Packaging)。
 > 规范发布边界：
-> [`docs/ARCHITECTURE.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/ARCHITECTURE.md)。
+> [Architecture Internals](Architecture-Internals)。
 
 ## 仓库布局
 
 ```text
 Cargo.toml                 workspace member、共享版本/依赖/lint
-crates/                    22 个第一方 Rust crate
+crates/                    23 个第一方 Rust crate
 assets/                    字体、主题、keymap、icon、i18n、截图
-docs/                      规范架构/日志/module/打包文档
-wiki/                      GitHub Wiki 的可审查镜像
+wiki/                      规范双语文档，全部文档均在此
 scripts/                   扁平第一方 shell/PowerShell 自动化
 .github/                   CI、发布、issue、PR 和依赖自动化
 ```
@@ -279,7 +309,7 @@ Fontconfig、FreeType、HarfBuzz、AppKit、Win32 和 installer 行为需要相�
 修改边界前先阅读根说明和相关 crate 说明。
 
 简短 crate 映射见 [Crate 参考](Crate-Reference) 与
-[`docs/MODULES.md`](https://github.com/D0n9X1n/SonicTerm/blob/main/docs/MODULES.md)。
+[Crate Reference](Crate-Reference)。
 
 ## 测试组织
 
@@ -325,7 +355,15 @@ bash scripts/check-no-raw-process-exit.sh
 bash scripts/check-workspace-crates.sh
 scripts/rust-logic-coverage.sh
 bash scripts/test-release-notes.sh
+bash scripts/pty-backend-feasibility.sh --check
+bash scripts/test-resource-inventory.sh
+bash scripts/test-soak-harness.sh
+bash scripts/test-resource-baseline-evidence.sh
 ```
+
+前八条是根 `CLAUDE.md` 与架构文档记录的 gate；后四条是 CI 同样执行的资源证据与
+soak 检查。注意 `cargo test --workspace --lib --bins` 不包含集成测试——跨 crate
+套件（含计数分配器 heap-truth 测试）由 `scripts/rust-logic-coverage.sh` 执行。
 
 release prep 还要构建发布平台二进制，例如：
 
@@ -340,16 +378,33 @@ cargo build --release -p sonicterm-mac
 
 ## Pull-request CI
 
-`.github/workflows/ci.yml` 在 PR 和 `main` push 上运行 macOS 14 / Windows latest matrix：
+`.github/workflows/ci.yml` 在 PR 以及推送到其 `on.push.branches` 所列分支（当前为
+`main` 与当前发布分支）时运行 macOS 14 / Windows latest matrix：
 
-```text
-checkout + stable Rust
-  -> Windows：缓存/安装 vcpkg Cairo
-  -> process-exit policy
-  -> cargo test --workspace --lib --bins
-  -> per-crate unit/build gate
-  -> release-note unit test
-  -> 仅 macOS：安装 cargo-llvm-cov 并执行 coverage gate
+```mermaid
+flowchart TD
+    checkout["checkout + stable Rust"]
+    cairo["Windows：缓存/安装 vcpkg Cairo"]
+    exitpolicy["process-exit policy"]
+    wstest["cargo test --workspace --lib --bins"]
+    percrate["per-crate unit/build gate"]
+    notes["release-note unit test"]
+    pty["冻结的 PTY feasibility evidence 校验"]
+    inventory["resource inventory 校验"]
+    soak["确定性 soak control gate"]
+    baseline["resource baseline evidence 收集器测试与采集"]
+    coverage(["仅 macOS：安装 cargo-llvm-cov 并执行 coverage gate"])
+
+    checkout --> cairo
+    cairo --> exitpolicy
+    exitpolicy --> wstest
+    wstest --> percrate
+    percrate --> notes
+    notes --> pty
+    pty --> inventory
+    inventory --> soak
+    soak --> baseline
+    baseline --> coverage
 ```
 
 当前仓库 revision 的 CI **不执行**文档要求的 `cargo fmt` 或 `cargo clippy`，`deny.toml` 也没有由
@@ -366,18 +421,30 @@ coverage job 当前只在 macOS 运行。Windows-only 确定性 logic 会在 Win
 
 push 匹配的 `v*` tag 会启动 `.github/workflows/release.yml`：
 
-```text
-vX.Y.Z tag
-  -> macOS workspace/per-crate/release-note 测试
-  -> Windows workspace/per-crate/release-note 测试
-  -> 构建 macOS x86_64 binary
-  -> 构建 macOS aarch64 binary
-  -> 校验架构并打包两个 DMG
-  -> 构建 Windows x64 binary 和 WiX MSI
-  -> Ubuntu 下载所有 artifact
-  -> 要求至少存在 DMG 和 MSI
-  -> 生成 SHA256SUMS.txt 与 release notes
-  -> 发布 GitHub Release
+```mermaid
+flowchart TD
+    tag["vX.Y.Z tag"]
+    mactest["macOS workspace/per-crate/release-note 测试"]
+    wintest["Windows workspace/per-crate/release-note 测试"]
+    macx86["构建 macOS x86_64 binary"]
+    macarm["构建 macOS aarch64 binary"]
+    dmg["校验架构并打包两个 DMG"]
+    msi["构建 Windows x64 binary 和 WiX MSI"]
+    download["Ubuntu 下载所有 artifact"]
+    require["要求至少存在 DMG 和 MSI"]
+    sums["生成 SHA256SUMS.txt 与 release notes"]
+    publish(["发布 GitHub Release"])
+
+    tag --> mactest
+    mactest --> wintest
+    wintest --> macx86
+    macx86 --> macarm
+    macarm --> dmg
+    dmg --> msi
+    msi --> download
+    download --> require
+    require --> sums
+    sums --> publish
 ```
 
 包含 `-` 的 prerelease tag 会自动标记为 prerelease。
@@ -404,7 +471,7 @@ publish job 为全部 DMG/MSI 生成 `SHA256SUMS.txt`，并根据上一个 tag �
 
 ## 手工发布检查
 
-release 前，对照配置、输入、日志、palette、rendering 和 window 行为检查 README、规范 docs 和全部 GitHub Wiki 页面。
+release 前，对照配置、输入、日志、palette、rendering 和 window 行为检查 README、规范 docs 和仓库内全部 `wiki/` 页面。
 建议 smoke check：
 
 - 启动打包后的 app；
@@ -413,17 +480,9 @@ release 前，对照配置、输入、日志、palette、rendering 和 window �
 - 把 tab 拖到子窗口并关闭，确认存活窗口仍响应、子进程被回收；
 - 相关情况下检查硬件/软件 adapter 日志。
 
-## 文档与 GitHub Wiki 工作流
+## 文档与 Wiki 工作流
 
-live GitHub Wiki 是独立仓库：
-
-```text
-D0n9X1n/SonicTerm.wiki.git   branch: master   权威
-本仓库/wiki/                 mirror           经 PR 审查
-```
-
-编辑前总是 clone live wiki，并把 Markdown 同步进 `wiki/`。在代码变更中编辑并审查 mirror。
-发布是第二步：把相同页面复制到 wiki 仓库，commit 并 push `master`。如果两份不同，继续编辑前先从 live wiki 刷新。
+仓库内受版本控制的 `wiki/` 目录是 SonicTerm 双语用户文档的唯一事实来源。请在描述相关行为的同一分支和 pull request 中编辑对应 Markdown 页面，让代码和用户指南一起接受审查并保持版本一致。不要维护或发布独立的 wiki 仓库。
 
 ## 其它自动化
 
@@ -448,6 +507,6 @@ D0n9X1n/SonicTerm.wiki.git   branch: master   权威
 | Coverage | `scripts/rust-logic-coverage.sh` |
 | Per-crate gate | `scripts/check-workspace-crates.sh` |
 | Exit policy | `scripts/check-no-raw-process-exit.sh` |
-| macOS package | `scripts/make-macos-dmg.sh`, `docs/packaging/macos.md` |
-| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `docs/packaging/windows.md` |
+| macOS package | `scripts/make-macos-dmg.sh`, `Packaging` |
+| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `Packaging` |
 | Wiki 发布规则 | 根 `CLAUDE.md` 的“Wiki”章节 |

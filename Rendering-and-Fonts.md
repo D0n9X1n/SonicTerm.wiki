@@ -25,22 +25,34 @@ policy.
 
 ## Per-frame pipeline
 
-```text
-RedrawRequested
-  -> app try_locks every visible Parser/Grid
-  -> build PaneRender[] + RenderInputs
-  -> GpuRenderer::render
-       1. compute pane/content geometry
-       2. build a frame fingerprint and skip identical frames
-       3. walk dirty/uncached rows
-       4. shape text and resolve custom block glyphs
-       5. emit background, cursor, selection, underline and UI quads
-       6. insert inline images and newly rasterized glyphs into atlas
-       7. compute damage
-       8. upload dirty atlas rectangles
-       9. acquire surface texture
-      10. draw retained offscreen frame within damage scissor
-      11. blit to swapchain and present
+```mermaid
+flowchart TD
+    req["RedrawRequested"]
+    lock["app try_locks every visible Parser/Grid"]
+    build["build PaneRender[] + RenderInputs"]
+    render["GpuRenderer::render"]
+
+    req --> lock
+    lock --> build
+    build --> render
+
+    subgraph steps["GpuRenderer::render steps"]
+        direction TB
+        s1["1. compute pane/content geometry"]
+        s2["2. build a frame fingerprint and skip identical frames"]
+        s3["3. walk dirty/uncached rows"]
+        s4["4. shape text and resolve custom block glyphs"]
+        s5["5. emit background, cursor, selection, underline and UI quads"]
+        s6["6. insert inline images and newly rasterized glyphs into atlas"]
+        s7["7. compute damage"]
+        s8["8. upload dirty atlas rectangles"]
+        s9["9. acquire surface texture"]
+        s10["10. draw retained offscreen frame within damage scissor"]
+        s11["11. blit to swapchain and present"]
+        s1 --> s2 --> s3 --> s4 --> s5 --> s6 --> s7 --> s8 --> s9 --> s10 --> s11
+    end
+
+    render --> s1
 ```
 
 A frame fingerprint fast path skips GPU work when visible state is unchanged.
@@ -78,15 +90,24 @@ scale, atlas, or pane changes invalidate the appropriate entries.
 
 ## Text shaping
 
-```text
-cell style run
-  -> ASCII fast-path check
-  -> otherwise FontStack::shape_text
-  -> sonicterm-font LoadedFont
-  -> HarfBuzz buffer and hb_shape
-  -> clusters, glyph ids, advances and offsets
-  -> recursively retry missing clusters with fallback faces
-  -> ShapedGlyph records
+```mermaid
+flowchart TD
+    run["cell style run"]
+    ascii["ASCII fast-path check"]
+    shape["otherwise FontStack::shape_text"]
+    loaded["sonicterm-font LoadedFont"]
+    hb["HarfBuzz buffer and hb_shape"]
+    clusters["clusters, glyph ids, advances and offsets"]
+    fallback["recursively retry missing clusters with fallback faces"]
+    shaped(["ShapedGlyph records"])
+
+    run --> ascii
+    ascii --> shape
+    shape --> loaded
+    loaded --> hb
+    hb --> clusters
+    clusters --> fallback
+    fallback --> shaped
 ```
 
 The ASCII fast path is deliberately conservative. Printable ASCII can bypass
@@ -111,6 +132,82 @@ common monospaced, Nerd Font symbols, and color emoji families. Matching account
 for family, style, weight, stretch, face index, variation, and codepoint coverage.
 Variable-font metadata is optional; malformed or missing axes fall back to base
 weight/width values.
+
+## Tab title process icons
+
+When the OS reports a foreground executable, SonicTerm normalizes its basename
+and performs an exact-key lookup. Normalization accepts `/` and `\\` path
+separators, removes one login-shell `-` prefix and one case-insensitive trailing
+`.exe`, and lowercases the result. It does not inspect arguments, terminal output, or window
+titles. Unknown processes retain the folder or terminal fallback icon.
+
+These glyphs use Unicode Private Use Area (PUA) codepoints. A GitHub or browser
+preview can therefore show a blank box, replacement character, or unrelated
+symbol when its page font lacks the same mapping. SonicTerm renders them with
+its bundled Rec Mono St.Helens font; the identity column below is the exact
+glyph name in all four shipped font faces.
+
+| Category | Application / family | Normalized aliases | Glyph | Bundled glyph identity | Codepoint |
+| --- | --- | --- | :---: | --- | --- |
+| AI | Claude Code | `claude`, `claude-code` | 󰙴 | `md-creation` | U+F0674 |
+| AI | GitHub Copilot CLI | `copilot`, `github-copilot`, `github-copilot-cli` |  | `oct-copilot` | U+F4B8 |
+| Shell | Zsh | `zsh` |  | `dev-ohmyzsh` | U+E84F |
+| Shell | Bash | `bash` |  | `dev-bash` | U+E760 |
+| Shell | Fish | `fish` |  | `fa-fish` | U+EE41 |
+| Shell | POSIX shell | `sh`, `dash` |  | `seti-shell` | U+E691 |
+| Shell | PowerShell | `pwsh`, `powershell` |  | `cod-terminal-powershell` | U+EBC7 |
+| Shell | Command Prompt | `cmd` |  | `cod-terminal-cmd` | U+EBC4 |
+| Editor | Vim / Neovim | `nvim`, `vim`, `vi`, `nvi` |  | `custom-vim` | U+E62B |
+| Editor | Visual Studio Code | `code`, `code-insiders`, `codium`, `vscodium` |  | `dev-vscode` | U+E8DA |
+| Editor | Emacs | `emacs`, `emacsclient` |  | `dev-emacs` | U+E7CF |
+| Editor | Nano | `nano` |  | `dev-nano` | U+E838 |
+| Remote / mux | SSH / Mosh | `ssh`, `mosh` | 󰣀 | `md-ssh` | U+F08C0 |
+| Remote / mux | tmux | `tmux` |  | `cod-terminal-tmux` | U+EBC8 |
+| Remote / mux | GNU Screen | `screen` |  | `cod-screen-full` | U+EB4C |
+| Source control | Git | `git`, `lazygit`, `tig` |  | `fa-git` | U+F1D3 |
+| Source control | GitHub CLI | `gh`, `hub` |  | `oct-logo-github` | U+F470 |
+| Source control | GitLab CLI | `glab` |  | `dev-gitlab` | U+E7EB |
+| Language / build | Rust | `cargo`, `rustc`, `rust-analyzer` | 󱘗 | `md-language-rust` | U+F1617 |
+| Language / build | Python | `python`, `python3`, `ipython`, `pip`, `pip3` | 󰌠 | `md-language-python` | U+F0320 |
+| Language / build | Go | `go`, `gofmt`, `gopls` |  | `dev-go` | U+E724 |
+| Language / build | Java | `java`, `javac` |  | `dev-java` | U+E738 |
+| Language / build | Maven | `mvn`, `mvnw` |  | `dev-maven` | U+E82C |
+| Language / build | Gradle | `gradle`, `gradlew` |  | `dev-gradle` | U+E7F2 |
+| Language / build | Ruby | `ruby`, `irb`, `bundle`, `bundler`, `gem`, `rails` |  | `dev-ruby` | U+E739 |
+| Language / build | PHP | `php`, `php-fpm` |  | `dev-php` | U+E73D |
+| Language / build | Composer | `composer` |  | `dev-composer` | U+E783 |
+| Language / build | Lua | `lua`, `luajit` |  | `dev-lua` | U+E826 |
+| Language / build | Swift | `swift`, `swiftc` |  | `dev-swift` | U+E755 |
+| Language / build | Zig | `zig` |  | `dev-zig` | U+E8EF |
+| Language / build | .NET | `dotnet` |  | `dev-dotnet` | U+E77F |
+| Package / runtime | Node.js | `node`, `nodejs` |  | `dev-nodejs` | U+E719 |
+| Package / runtime | npm | `npm`, `npx` |  | `dev-npm` | U+E71E |
+| Package / runtime | pnpm | `pnpm` |  | `dev-pnpm` | U+E865 |
+| Package / runtime | Yarn | `yarn`, `yarnpkg` |  | `dev-yarn` | U+E8EC |
+| Package / runtime | Deno | `deno` |  | `dev-denojs` | U+E7C0 |
+| Package / runtime | Bun | `bun` |  | `dev-bun` | U+E76F |
+| Container / build | Docker | `docker`, `docker-compose` |  | `dev-docker` | U+E7B0 |
+| Container / build | Podman | `podman` |  | `dev-podman` | U+E866 |
+| Container / build | Make | `make`, `gmake` | 󱌣 | `md-hammer-wrench` | U+F1323 |
+| Container / build | CMake | `cmake` |  | `dev-cmake` | U+E794 |
+| Container / build | Ninja | `ninja` | 󰝴 | `md-ninja` | U+F0774 |
+| DevOps / cloud | Kubernetes | `kubectl`, `k9s`, `minikube` |  | `dev-kubernetes` | U+E81D |
+| DevOps / cloud | Helm | `helm` |  | `dev-helm` | U+E7FB |
+| DevOps / cloud | Terraform / OpenTofu | `terraform`, `tofu`, `opentofu` |  | `dev-terraform` | U+E8BD |
+| DevOps / cloud | Ansible | `ansible`, `ansible-playbook` |  | `dev-ansible` | U+E723 |
+| DevOps / cloud | Pulumi | `pulumi` |  | `dev-pulumi` | U+E873 |
+| DevOps / cloud | AWS CLI | `aws` |  | `dev-aws` | U+E7AD |
+| DevOps / cloud | Azure CLI | `az`, `azure` |  | `dev-azure` | U+E754 |
+| DevOps / cloud | Google Cloud CLI | `gcloud` |  | `dev-googlecloud` | U+E7F1 |
+| DevOps / cloud | Cloudflare | `cloudflared`, `wrangler` |  | `dev-cloudflare` | U+E792 |
+| DevOps / cloud | Vercel | `vercel` |  | `dev-vercel` | U+E8D3 |
+| DevOps / cloud | Netlify | `netlify` |  | `dev-netlify` | U+E83C |
+| Database | PostgreSQL | `psql`, `postgres`, `postmaster` |  | `dev-postgresql` | U+E76E |
+| Database | MySQL | `mysql`, `mysqld` |  | `dev-mysql` | U+E704 |
+| Database | MariaDB | `mariadb`, `mariadbd` |  | `dev-mariadb` | U+E828 |
+| Database | Redis | `redis-cli`, `redis-server`, `redis-sentinel` |  | `dev-redis` | U+E76D |
+| Database | SQLite | `sqlite`, `sqlite3` |  | `dev-sqlite` | U+E7C4 |
+| Database | MongoDB | `mongo`, `mongod`, `mongosh` |  | `dev-mongodb` | U+E7A4 |
 
 ## Rasterization
 
@@ -163,10 +260,26 @@ bitmap/metric types; attribution is preserved in
 ## Inline images
 
 iTerm2 file images, kitty graphics, and Sixel media events are decoded by the
-app, capped at 1024 pixels per side, converted to premultiplied BGRA8, and stored
-on their pane. The renderer inserts them into the same atlas using a reserved
-image font slot and emits color-glyph instances anchored to grid row/column.
-Each pane retains at most 128 decoded images.
+app. Decoding applies two different dimension limits: images larger than 2048
+pixels per side are rejected before decoding, and an accepted image is then
+resized so its rendered form is at most 1024 pixels per side. Sixel data is
+decoded into a 1024-per-side buffer directly. The result is converted to
+premultiplied BGRA8 and stored on its pane. The renderer inserts them into the
+same atlas using a reserved image font slot and emits color-glyph instances
+anchored to grid row/column.
+
+Retention is bounded per pane and across the process together, so how much a
+pane keeps depends on how many panes are open. Every pane draws on one process
+budget of 256 MiB; opening more panes lowers what each one retains rather than
+pushing the process past that ceiling. No pane is reduced below 4 MiB, which
+holds one full-size image, and no pane keeps more than 128 images regardless of
+their size.
+
+A pane releases its oldest images first and never releases its most recent one,
+so a trimmed pane still renders. When the process is over its budget, SonicTerm
+revisits every pane rather than only the one currently decoding, so a pane that
+filled up early and then went idle gives back the larger share it was admitted
+under instead of holding it for the rest of the session.
 
 ## GPU drawing
 
@@ -234,22 +347,34 @@ app 为每个可见窗格构建一个 `PaneRender`，其中包含：
 
 ## 每帧流水线
 
-```text
-RedrawRequested
-  -> app try_lock 每个可见 Parser/Grid
-  -> 构建 PaneRender[] + RenderInputs
-  -> GpuRenderer::render
-       1. 计算窗格/内容几何
-       2. 构建帧指纹并跳过完全相同的帧
-       3. 遍历脏行或未缓存行
-       4. 文本塑形并解析自定义块字形
-       5. 生成背景、光标、选区、下划线和 UI quad
-       6. 把内联图像与新光栅字形插入 atlas
-       7. 计算 damage
-       8. 上传 atlas 脏矩形
-       9. 获取 surface texture
-      10. 在 damage scissor 内绘制保留式 offscreen frame
-      11. blit 到 swapchain 并 present
+```mermaid
+flowchart TD
+    req["RedrawRequested"]
+    lock["app try_lock 每个可见 Parser/Grid"]
+    build["构建 PaneRender[] + RenderInputs"]
+    render["GpuRenderer::render"]
+
+    req --> lock
+    lock --> build
+    build --> render
+
+    subgraph steps["GpuRenderer::render 步骤"]
+        direction TB
+        s1["1. 计算窗格/内容几何"]
+        s2["2. 构建帧指纹并跳过完全相同的帧"]
+        s3["3. 遍历脏行或未缓存行"]
+        s4["4. 文本塑形并解析自定义块字形"]
+        s5["5. 生成背景、光标、选区、下划线和 UI quad"]
+        s6["6. 把内联图像与新光栅字形插入 atlas"]
+        s7["7. 计算 damage"]
+        s8["8. 上传 atlas 脏矩形"]
+        s9["9. 获取 surface texture"]
+        s10["10. 在 damage scissor 内绘制保留式 offscreen frame"]
+        s11["11. blit 到 swapchain 并 present"]
+        s1 --> s2 --> s3 --> s4 --> s5 --> s6 --> s7 --> s8 --> s9 --> s10 --> s11
+    end
+
+    render --> s1
 ```
 
 帧指纹 fast path 在可见状态不变时跳过 GPU 工作。任何未成功 present 的 surface 获取路径都会清除
@@ -278,15 +403,24 @@ hash 包含 cell 内容、style revision、cell metric、scale，以及仅在选
 
 ## 文本塑形
 
-```text
-cell style run
-  -> ASCII fast-path 检查
-  -> 否则 FontStack::shape_text
-  -> sonicterm-font LoadedFont
-  -> HarfBuzz buffer 和 hb_shape
-  -> cluster、glyph id、advance、offset
-  -> 对缺失 cluster 递归尝试 fallback face
-  -> ShapedGlyph 记录
+```mermaid
+flowchart TD
+    run["cell style run"]
+    ascii["ASCII fast-path 检查"]
+    shape["否则 FontStack::shape_text"]
+    loaded["sonicterm-font LoadedFont"]
+    hb["HarfBuzz buffer 和 hb_shape"]
+    clusters["cluster、glyph id、advance、offset"]
+    fallback["对缺失 cluster 递归尝试 fallback face"]
+    shaped(["ShapedGlyph 记录"])
+
+    run --> ascii
+    ascii --> shape
+    shape --> loaded
+    loaded --> hb
+    hb --> clusters
+    clusters --> fallback
+    fallback --> shaped
 ```
 
 ASCII fast path 很保守：只有可打印 ASCII，且没有组合 extras、宽 cell 标记，以及 `=`、`!`、`<`、`>`、
@@ -305,6 +439,78 @@ HarfBuzz cluster 会映射回 cell 列。缺失 cluster 依次尝试 fallback fa
 内置主字体族是 `Rec Mono St.Helens`；回退链包含常见等宽字体、Nerd Font symbols 和彩色 emoji。
 匹配考虑 family、style、weight、stretch、face index、variation 和码点 coverage。可变字体 metadata 是可选项；
 损坏或缺失轴会回退到基础 weight/width。
+
+## 标签页进程图标
+
+OS 报告前台可执行文件后，SonicTerm 会规范化其 basename，并执行精确 key 查找。
+规范化同时接受 `/` 和 `\\` 路径分隔符，去掉一个 login-shell `-` 前缀与一个不区分大小写的末尾
+`.exe`，再转换为小写；不会检查参数、终端输出或窗口标题。未知进程仍使用文件夹或终端 fallback 图标。
+
+这些 glyph 使用 Unicode Private Use Area（PUA）码点。如果 GitHub 或浏览器页面字体没有相同映射，
+预览可能显示空框、替换字符或无关符号。SonicTerm 使用内置 Rec Mono St.Helens 字体渲染；
+下表 identity 列是全部四个随附字体 face 中的精确 glyph 名称。
+
+| 类别 | 应用 / 家族 | 规范化 alias | Glyph | 内置 glyph identity | 码点 |
+| --- | --- | --- | :---: | --- | --- |
+| AI | Claude Code | `claude`, `claude-code` | 󰙴 | `md-creation` | U+F0674 |
+| AI | GitHub Copilot CLI | `copilot`, `github-copilot`, `github-copilot-cli` |  | `oct-copilot` | U+F4B8 |
+| Shell | Zsh | `zsh` |  | `dev-ohmyzsh` | U+E84F |
+| Shell | Bash | `bash` |  | `dev-bash` | U+E760 |
+| Shell | Fish | `fish` |  | `fa-fish` | U+EE41 |
+| Shell | POSIX shell | `sh`, `dash` |  | `seti-shell` | U+E691 |
+| Shell | PowerShell | `pwsh`, `powershell` |  | `cod-terminal-powershell` | U+EBC7 |
+| Shell | Command Prompt | `cmd` |  | `cod-terminal-cmd` | U+EBC4 |
+| Editor | Vim / Neovim | `nvim`, `vim`, `vi`, `nvi` |  | `custom-vim` | U+E62B |
+| Editor | Visual Studio Code | `code`, `code-insiders`, `codium`, `vscodium` |  | `dev-vscode` | U+E8DA |
+| Editor | Emacs | `emacs`, `emacsclient` |  | `dev-emacs` | U+E7CF |
+| Editor | Nano | `nano` |  | `dev-nano` | U+E838 |
+| Remote / mux | SSH / Mosh | `ssh`, `mosh` | 󰣀 | `md-ssh` | U+F08C0 |
+| Remote / mux | tmux | `tmux` |  | `cod-terminal-tmux` | U+EBC8 |
+| Remote / mux | GNU Screen | `screen` |  | `cod-screen-full` | U+EB4C |
+| Source control | Git | `git`, `lazygit`, `tig` |  | `fa-git` | U+F1D3 |
+| Source control | GitHub CLI | `gh`, `hub` |  | `oct-logo-github` | U+F470 |
+| Source control | GitLab CLI | `glab` |  | `dev-gitlab` | U+E7EB |
+| Language / build | Rust | `cargo`, `rustc`, `rust-analyzer` | 󱘗 | `md-language-rust` | U+F1617 |
+| Language / build | Python | `python`, `python3`, `ipython`, `pip`, `pip3` | 󰌠 | `md-language-python` | U+F0320 |
+| Language / build | Go | `go`, `gofmt`, `gopls` |  | `dev-go` | U+E724 |
+| Language / build | Java | `java`, `javac` |  | `dev-java` | U+E738 |
+| Language / build | Maven | `mvn`, `mvnw` |  | `dev-maven` | U+E82C |
+| Language / build | Gradle | `gradle`, `gradlew` |  | `dev-gradle` | U+E7F2 |
+| Language / build | Ruby | `ruby`, `irb`, `bundle`, `bundler`, `gem`, `rails` |  | `dev-ruby` | U+E739 |
+| Language / build | PHP | `php`, `php-fpm` |  | `dev-php` | U+E73D |
+| Language / build | Composer | `composer` |  | `dev-composer` | U+E783 |
+| Language / build | Lua | `lua`, `luajit` |  | `dev-lua` | U+E826 |
+| Language / build | Swift | `swift`, `swiftc` |  | `dev-swift` | U+E755 |
+| Language / build | Zig | `zig` |  | `dev-zig` | U+E8EF |
+| Language / build | .NET | `dotnet` |  | `dev-dotnet` | U+E77F |
+| Package / runtime | Node.js | `node`, `nodejs` |  | `dev-nodejs` | U+E719 |
+| Package / runtime | npm | `npm`, `npx` |  | `dev-npm` | U+E71E |
+| Package / runtime | pnpm | `pnpm` |  | `dev-pnpm` | U+E865 |
+| Package / runtime | Yarn | `yarn`, `yarnpkg` |  | `dev-yarn` | U+E8EC |
+| Package / runtime | Deno | `deno` |  | `dev-denojs` | U+E7C0 |
+| Package / runtime | Bun | `bun` |  | `dev-bun` | U+E76F |
+| Container / build | Docker | `docker`, `docker-compose` |  | `dev-docker` | U+E7B0 |
+| Container / build | Podman | `podman` |  | `dev-podman` | U+E866 |
+| Container / build | Make | `make`, `gmake` | 󱌣 | `md-hammer-wrench` | U+F1323 |
+| Container / build | CMake | `cmake` |  | `dev-cmake` | U+E794 |
+| Container / build | Ninja | `ninja` | 󰝴 | `md-ninja` | U+F0774 |
+| DevOps / cloud | Kubernetes | `kubectl`, `k9s`, `minikube` |  | `dev-kubernetes` | U+E81D |
+| DevOps / cloud | Helm | `helm` |  | `dev-helm` | U+E7FB |
+| DevOps / cloud | Terraform / OpenTofu | `terraform`, `tofu`, `opentofu` |  | `dev-terraform` | U+E8BD |
+| DevOps / cloud | Ansible | `ansible`, `ansible-playbook` |  | `dev-ansible` | U+E723 |
+| DevOps / cloud | Pulumi | `pulumi` |  | `dev-pulumi` | U+E873 |
+| DevOps / cloud | AWS CLI | `aws` |  | `dev-aws` | U+E7AD |
+| DevOps / cloud | Azure CLI | `az`, `azure` |  | `dev-azure` | U+E754 |
+| DevOps / cloud | Google Cloud CLI | `gcloud` |  | `dev-googlecloud` | U+E7F1 |
+| DevOps / cloud | Cloudflare | `cloudflared`, `wrangler` |  | `dev-cloudflare` | U+E792 |
+| DevOps / cloud | Vercel | `vercel` |  | `dev-vercel` | U+E8D3 |
+| DevOps / cloud | Netlify | `netlify` |  | `dev-netlify` | U+E83C |
+| Database | PostgreSQL | `psql`, `postgres`, `postmaster` |  | `dev-postgresql` | U+E76E |
+| Database | MySQL | `mysql`, `mysqld` |  | `dev-mysql` | U+E704 |
+| Database | MariaDB | `mariadb`, `mariadbd` |  | `dev-mariadb` | U+E828 |
+| Database | Redis | `redis-cli`, `redis-server`, `redis-sentinel` |  | `dev-redis` | U+E76D |
+| Database | SQLite | `sqlite`, `sqlite3` |  | `dev-sqlite` | U+E7C4 |
+| Database | MongoDB | `mongo`, `mongod`, `mongosh` |  | `dev-mongodb` | U+E7A4 |
 
 ## 光栅化
 
@@ -345,9 +551,20 @@ box drawing、block element、Powerline、Braille、sextant、octant、progress 
 
 ## 内联图像
 
-iTerm2 file image、kitty graphics 与 Sixel media event 在 app 中解码，单边上限 1024 像素，转换为预乘 BGRA8，
+iTerm2 file image、kitty graphics 与 Sixel media event 在 app 中解码。解码应用两个不同的
+尺寸限制：单边超过 2048 像素的图像在解码前即被拒绝；被接受的图像随后会被缩放，使其渲染
+尺寸单边不超过 1024 像素。Sixel 数据直接解码进单边 1024 的缓冲区。结果转换为预乘 BGRA8，
 保存在所属窗格。renderer 使用保留 image font slot 插入同一 atlas，并按 grid 行列发出 color-glyph instance。
-每个窗格最多保留 128 个已解码图像。
+
+保留量由窗格与整个进程共同限制，因此单个窗格能保留多少，取决于当前打开了多少窗格。
+所有窗格共用 256 MiB 的进程预算；打开更多窗格会降低每个窗格的保留量，而不会让进程
+超出该上限。任何窗格都不会被压到 4 MiB 以下（足以完整保留一张全尺寸图像），也都不会
+保留超过 128 张图像，无论其尺寸大小。
+
+窗格优先释放最旧的图像，并且永远不会释放最新的一张，因此被裁剪的窗格仍能正常渲染。
+当进程超出预算时，SonicTerm 会遍历每一个窗格，而不只是当前正在解码的那个；因此，
+早期填满后转入空闲的窗格会交还其被准入时获得的较大份额，而不会在此后的整个会话中
+一直占用。
 
 ## GPU 绘制
 

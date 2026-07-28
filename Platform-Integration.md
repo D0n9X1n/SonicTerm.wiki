@@ -9,15 +9,14 @@ and packaging metadata.
 
 ## Shared versus platform-specific
 
-```text
-sonicterm-app
-  winit lifecycle, windows/tabs/panes, PTYs, input, redraw, config reload
-       |
-       +--> sonicterm-mac
-       |      AppKit menu, NSPasteboard drag, NSWindow setup, .app/.dmg
-       |
-       +--> sonicterm-windows
-              DPI/Win32, muda menu, OLE drag, DWM backdrop, GDI, WiX/.msi
+```mermaid
+flowchart TD
+    app["sonicterm-app<br/>winit lifecycle, windows/tabs/panes, PTYs, input, redraw, config reload"]
+    mac["sonicterm-mac<br/>AppKit menu, NSPasteboard drag, NSWindow setup, .app/.dmg"]
+    win["sonicterm-windows<br/>DPI/Win32, muda menu, OLE drag, DWM backdrop, GDI, WiX/.msi"]
+
+    app --> mac
+    app --> win
 ```
 
 A behavior belongs in `sonicterm-app` or a lower crate when it can be expressed
@@ -108,7 +107,7 @@ including ConPTY as selected by `portable-pty`, is implemented behind
 
 On software adapters, the renderer can compose a CPU BGRA frame and present it
 through GDI. The active CPU frame implementation is in
-`sonicterm-gpu/src/software_windows.rs`; the Windows crate also contains a
+`crates/sonicterm-gpu/src/software_windows.rs`; the Windows crate also contains a
 retained dirty-rectangle presenter primitive and configuration preference model.
 
 ### MSI packaging
@@ -157,8 +156,8 @@ precedence over bundled files; an explicit path can also be configured.
 | Windows entry/menu/drag | `crates/sonicterm-windows/src/{main,menubar,os_drag_win,tab_drag_os}.rs` |
 | DWM and chrome | `crates/sonicterm-windows/src/{backdrop,chrome}.rs` |
 | Windows software present | `crates/sonicterm-gpu/src/software_windows.rs`, `crates/sonicterm-windows/src/software_presenter.rs` |
-| macOS package | `scripts/make-macos-dmg.sh`, `docs/packaging/macos.md` |
-| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `docs/packaging/windows.md` |
+| macOS package | `scripts/make-macos-dmg.sh`, `Packaging` |
+| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `Packaging` |
 | Assets/config paths | `crates/sonicterm-cfg/src/{assets,config,theme,keymap}.rs` |
 
 ## 中文
@@ -168,15 +167,14 @@ precedence over bundled files; an explicit path can also be configured.
 
 ## 共享与平台专属边界
 
-```text
-sonicterm-app
-  winit 生命周期、窗口/标签页/窗格、PTY、输入、重绘、配置重载
-       |
-       +--> sonicterm-mac
-       |      AppKit 菜单、NSPasteboard 拖动、NSWindow 设置、.app/.dmg
-       |
-       +--> sonicterm-windows
-              DPI/Win32、muda 菜单、OLE 拖动、DWM backdrop、GDI、WiX/.msi
+```mermaid
+flowchart TD
+    app["sonicterm-app<br/>winit 生命周期、窗口/标签页/窗格、PTY、输入、重绘、配置重载"]
+    mac["sonicterm-mac<br/>AppKit 菜单、NSPasteboard 拖动、NSWindow 设置、.app/.dmg"]
+    win["sonicterm-windows<br/>DPI/Win32、muda 菜单、OLE 拖动、DWM backdrop、GDI、WiX/.msi"]
+
+    app --> mac
+    app --> win
 ```
 
 不需要 AppKit/Win32 handle 的行为应放在 `sonicterm-app` 或更低层。平台 crate 只保留必须依赖
@@ -251,7 +249,7 @@ Windows 二进制不负责终端解析。本地进程 hosting（包括 `portable
 `sonicterm-io::PtyHandle` 后；二进制只负责 Win32 GUI 胶水。
 
 软件 adapter 下，renderer 可在 CPU 中合成 BGRA frame，并通过 GDI 呈现。当前 CPU frame 实现在
-`sonicterm-gpu/src/software_windows.rs`；Windows crate 还包含 retained dirty-rectangle presenter primitive
+`crates/sonicterm-gpu/src/software_windows.rs`；Windows crate 还包含 retained dirty-rectangle presenter primitive
 与配置 preference model。
 
 ### MSI 打包
@@ -297,6 +295,6 @@ keymap、内置字体和 icon，创建开始菜单快捷方式，并可选桌面
 | Windows 入口/菜单/拖动 | `crates/sonicterm-windows/src/{main,menubar,os_drag_win,tab_drag_os}.rs` |
 | DWM 与 chrome | `crates/sonicterm-windows/src/{backdrop,chrome}.rs` |
 | Windows 软件呈现 | `crates/sonicterm-gpu/src/software_windows.rs`, `crates/sonicterm-windows/src/software_presenter.rs` |
-| macOS package | `scripts/make-macos-dmg.sh`, `docs/packaging/macos.md` |
-| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `docs/packaging/windows.md` |
+| macOS package | `scripts/make-macos-dmg.sh`, `Packaging` |
+| Windows package | `crates/sonicterm-windows/wix/main.wxs`, `Packaging` |
 | Asset/config 路径 | `crates/sonicterm-cfg/src/{assets,config,theme,keymap}.rs` |
